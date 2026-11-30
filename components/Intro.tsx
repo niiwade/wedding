@@ -1,19 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { couple } from "@/lib/content";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-type Stage = "closed" | "open" | "low" | "rise" | "gone" | "removed";
+type Stage = "playing" | "fading" | "gone" | "removed";
 
-/** The sealed envelope shown before the site. Tap the seal to open it. */
+/** Full-screen video reveal that plays before showing the site. */
 export default function Intro() {
-  const [stage, setStage] = useState<Stage>("closed");
-  const sealRef = useRef<HTMLButtonElement>(null);
+  const [stage, setStage] = useState<Stage>("playing");
+  const videoRef = useRef<HTMLVideoElement>(null);
   const timers = useRef<number[]>([]);
+
+  const finish = useCallback(() => {
+    setStage((current: Stage) => {
+      if (current !== "playing") return current; // Guard against double-call
+      document.body.style.overflow = "";
+      timers.current.push(
+        window.setTimeout(() => setStage("gone"), 900),
+        window.setTimeout(() => setStage("removed"), 1200)
+      );
+      return "fading";
+    });
+  }, []);
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
-    sealRef.current?.focus({ preventScroll: true });
     const list = timers.current;
     return () => {
       document.body.style.overflow = "";
@@ -21,48 +31,42 @@ export default function Intro() {
     };
   }, []);
 
-  const finish = () => {
-    setStage("gone");
-    document.body.style.overflow = "";
-    timers.current.push(window.setTimeout(() => setStage("removed"), 950));
-  };
+  // Handle reduced motion preference
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      finish();
+    }
+  }, [finish]);
 
-  const open = () => {
-    if (stage !== "closed") return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
-    setStage("open");
-    timers.current.push(
-      window.setTimeout(() => setStage("low"), 350),
-      window.setTimeout(() => setStage("rise"), 750),
-      window.setTimeout(finish, 2100),
-    );
+  const skip = () => {
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
+    finish();
   };
 
   if (stage === "removed") return null;
-  const envClass = ["env", stage !== "closed" && "open", ["low", "rise", "gone"].includes(stage) && "low", ["rise", "gone"].includes(stage) && "rise"]
-    .filter(Boolean)
-    .join(" ");
 
   return (
-    <div id="intro" className={`paper${stage === "gone" ? " gone" : ""}`} role="dialog" aria-label="Your invitation has arrived">
-      <button id="skip" className="tbtn" type="button" onClick={finish}>
+    <div
+      id="intro"
+      className={`video-intro${stage === "fading" || stage === "gone" ? " gone" : ""}`}
+      role="dialog"
+      aria-label="Welcome"
+    >
+      <button id="skip" className="tbtn" type="button" onClick={skip}>
         Skip
       </button>
-      <div className="stage">
-        <div className={envClass}>
-          <div className="e-back" />
-          <div className="e-letter">
-            {couple.first} &amp; {couple.second}
-            <small>You&apos;re invited</small>
-          </div>
-          <div className="e-front paper" />
-          <div className="e-flap paper" />
-          <button id="seal" ref={sealRef} type="button" aria-label="Open the invitation" onClick={open}>
-            {couple.monogram}
-          </button>
-        </div>
-        <p className="hint">Tap the seal to open</p>
-      </div>
+      <video
+        ref={videoRef}
+        className="intro-video"
+        autoPlay
+        muted
+        playsInline
+        onEnded={finish}
+      >
+        <source src="/opening-animation.mp4" type="video/mp4" />
+      </video>
     </div>
   );
 }
